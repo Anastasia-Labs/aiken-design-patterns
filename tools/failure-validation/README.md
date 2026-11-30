@@ -4,8 +4,8 @@ Run `validators/failure-validation.ak` against configured builtin invocations.
 Every configured vector runs with both direct arguments in a typed withdrawal
 redeemer and arguments stored in referenced inline datums. A failed invocation
 creates collateral return, which a later transaction consumes to mint a proof. The proof
-policy reads its execution budgets from a parameters NFT controlled by authorized
-payment keys.
+policy reads its execution budgets from the inline datum accompanying a parameters
+NFT. A quorum of payment keys controls that NFT at bootstrap.
 
 Lucid Evolution 0.6.2 builds and signs transactions. Scalus 1.3.0 evaluates scripts
 locally. `Custom` applies transactions to a deterministic in-memory ledger;
@@ -224,9 +224,10 @@ evaluator configured from the same protocol snapshot used to build the transacti
 The runtime refreshes parameters before setup and each fresh case. Every
 transaction in a case uses that producing snapshot for fees, budgets, collateral,
 local evaluation, and the proof witness. If execution limits change after
-bootstrap, the run stops before starting another case. The emulator tests exercise authorized budget updates,
-insufficient signatures, and the requirement for proof budgets to match the
-live parameters NFT.
+bootstrap, the run stops before starting another case. The emulator tests exercise
+authorized budget updates, insufficient signatures, and transfer of the parameters
+NFT to a key address. A proof references the output holding that NFT and requires
+its live budgets to match the evidence.
 
 Case chaining is enabled by default on every network, including Custom. Setup
 confirms before the first case. Within a case, the runner broadcasts argument

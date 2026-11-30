@@ -863,11 +863,11 @@ export async function buildProofMint(
   parametersInput?: UTxO,
 ) {
   const { lucid, parameters } = scenario;
-  const { provider, parametersUnit, parametersAddress, policyId, walletAddress, mintReference, mintCollateral, argumentReferences } = scenario;
+  const { provider, parametersUnit, policyId, walletAddress, mintReference, mintCollateral, argumentReferences } = scenario;
   const snapshot = scenario.runtime.snapshot;
-  const configuration = parametersInput ?? (snapshot ? [...snapshot.values()].find((output) => output.assets[parametersUnit] === 1n)
-    : (await provider.getUtxosWithUnit(parametersAddress, parametersUnit))[0]);
-  assert(configuration, "Missing live parameters NFT.");
+  const configuration = parametersInput
+    ?? (snapshot && [...snapshot.values()].find((output) => output.assets[parametersUnit] === 1n))
+    ?? await provider.getUtxoByUnit(parametersUnit);
   const currentArguments = snapshot ? argumentReferences.flatMap((reference) => snapshot.get(referenceKey(reference)) ?? [])
     : await provider.getUtxosByOutRef(argumentReferences);
   assert.equal(currentArguments.length, argumentReferences.length, "Original argument references are unavailable or changed.");
@@ -898,9 +898,11 @@ export async function buildProofMint(
   return completed;
 }
 
-export async function updateParameters(scenario: PreparedScenario, budget: Budget, signerIndices = [0, 1]) {
+export async function updateParameters(
+  scenario: PreparedScenario, budget: Budget, signerIndices = [0, 1], destination = scenario.parametersAddress,
+) {
   assert.equal(scenario.runtime.network, "Custom", "Parameter rotation tests require Custom.");
-  const { provider, lucid, parametersUnit, parametersAddress, parametersReference, walletAddress, fundingInput, failureCollateral,
+  const { provider, lucid, parametersUnit, parametersReference, walletAddress, fundingInput, failureCollateral,
     mintCollateral, signers, parameters } = scenario;
   const current = await provider.getUtxoByUnit(parametersUnit);
   const excluded = [fundingInput, failureCollateral, mintCollateral];
@@ -911,7 +913,7 @@ export async function updateParameters(scenario: PreparedScenario, budget: Budge
   const selected = signerIndices.map((index) => { const signer = signers[index]; assert(signer); return signer; });
   const completed = await completeWithMinimumCollateral(parameters.collateralPercentage, (collateral) => {
     const tx = lucid.newTx().collectFrom([current], Data.to(0n)).collectFrom([funding]).readFrom([parametersReference])
-      .pay.ToContract(parametersAddress, { kind: "inline", value: parametersDatum(budget) }, current.assets);
+      .pay.ToAddressWithData(destination, { kind: "inline", value: parametersDatum(budget) }, current.assets);
     for (const signer of selected) tx.addSignerKey(signer.hash);
     return tx.complete({ coinSelection: false, presetWalletInputs: [mintCollateral], setCollateral: collateral });
   });

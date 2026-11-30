@@ -26,8 +26,8 @@
 //// `GOV_ACTION_LIFESPAN` NFT and an inline integer datum. The
 //// `governance_parameters` validator below controls this configuration with a
 //// one-time bootstrap nonce. A quorum approves the initial lifespan and each
-//// update. `AddProposal` authenticates that integer and adds it to the
-//// insertion deadline. The signers are responsible for setting its value.
+//// spend from that validator. `AddProposal` authenticates the live integer by
+//// its NFT and adds it to the insertion deadline.
 //// The baseline must equal the current governance-action ratification
 //// period plus one epoch for enactment, observation, and minting an out-of-list
 //// `PassedProposal`: a six-epoch ratification period requires a seven-epoch
@@ -183,13 +183,13 @@ validator governance(
 }
 
 /// Multisig-controlled configuration UTxO for the governance-action lifespan.
-/// A quorum approves the initial integer and each update. Updates preserve its
-/// type and NFT. Deployment must set a baseline equal to the current
+/// A quorum approves the initial integer and each spend from this validator.
+/// The indexed output carries the NFT and an inline integer at the chosen
+/// address. Deployment must set a baseline equal to the current
 /// ratification period plus one epoch of settlement grace, so six ratification
 /// epochs require a seven-epoch lifespan, before any delaying-action allowance.
-/// Its minting-policy ID and spending-script hash are both this validator's
-/// applied hash. The `multisig_parameters` helpers enforce the NFT lifecycle and
-/// authorization. This validator supplies the asset name and integer schema.
+/// This validator's applied hash identifies the NFT policy and initial payment
+/// script. It supplies the asset name and integer schema to the multisig helpers.
 validator governance_parameters(
   bootstrap_nonce: OutputReference,
   authorized_signers: List<VerificationKeyHash>,
@@ -201,7 +201,7 @@ validator governance_parameters(
     own_outref: OutputReference,
     tx: Transaction,
   ) {
-    let continuing_lifespan_data <- multisig_parameters.validate_spend(
+    let continuing_lifespan_data, _destination <- multisig_parameters.validate_spend(
       authorized_signers,
       threshold,
       gov.gov_action_lifespan_asset_name,
@@ -215,7 +215,7 @@ validator governance_parameters(
   }
 
   mint(output_index: Int, own_policy: PolicyId, tx: Transaction) {
-    let lifespan_data <- multisig_parameters.validate_mint(
+    let lifespan_data, _destination <- multisig_parameters.validate_mint(
       bootstrap_nonce,
       authorized_signers,
       threshold,

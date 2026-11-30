@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { CML, Constr, Data, Lucid, fromHex, sortUTxOs, toUnit } from "@lucid-evolution/lucid";
+import { CML, Constr, Data, Lucid, credentialToAddress, fromHex, sortUTxOs, toUnit } from "@lucid-evolution/lucid";
 import { Cbor, CborArray, CborMap, CborUInt } from "@harmoniclabs/cbor";
 import { CardanoInfo, Emulator } from "scalus";
 import { assertOutput } from "./case-chain.ts";
@@ -9,7 +9,7 @@ import { ARGUMENT_MODES, parseBuiltins } from "./builtins.ts";
 import { assertBootstrapSignatures, assertProofRejected, assertScriptRejected, prepareFundedScenario, confirmFailure } from "./test-support.ts";
 import { buildProofMint, invalidEnvelope, parametersDatum, prepareFailureEvidence, readParameters, runScenario, updateParameters } from "./scenario.ts";
 import { finalizeWithdrawal, inputReferences, minimumCollateral, minimumFee, outRef, outRefData } from "./transactions.ts";
-import { ordinaryFunding, testKey } from "./runtime.ts";
+import { ordinaryFunding, referenceKey, takeSnapshot, testKey } from "./runtime.ts";
 import { ScalusProvider, toScalusUtxo } from "./scalus-provider.ts";
 
 // RFC 8032 section 7.1, test 1: a valid signature of the empty message.
@@ -242,6 +242,24 @@ describe("withdrawal evidence and live failure parameters", () => {
         assert.deepEqual(await scenario.provider.getUtxoByUnit(scenario.parametersUnit), scenario.parametersInput);
       });
     }
+  });
+
+  test("a proof finds the parameters NFT after a quorum transfers it to a key address", async () => {
+    const scenario = await prepareFundedScenario(scripts, failureCase, "referenced");
+    const evidence = await confirmFailure(scenario);
+    const destination = credentialToAddress("Custom", { type: "Key", hash: testKey(5).hash });
+    const handoff = await updateParameters(scenario, scenario.budget, [1, 2], destination);
+    assert.equal(handoff.address, destination);
+    assert.equal(handoff.outputIndex, 0);
+
+    scenario.runtime.snapshot = await takeSnapshot(scenario.runtime, [scenario.parametersAddress]);
+    assert(!scenario.runtime.snapshot.has(referenceKey(handoff)));
+    const mint = await buildProofMint(scenario, evidence);
+    const signed = await mint.sign.withWallet().complete();
+    const hash = await signed.submit();
+    const proof = await scenario.provider.getUtxoByUnit(toUnit(scenario.policyId, evidence.failedHash));
+    assert.equal(proof.txHash, hash);
+    assert.deepEqual(await scenario.provider.getUtxoByUnit(scenario.parametersUnit), handoff);
   });
 
   for (const mutation of ["missing", "substituted"] as const) {

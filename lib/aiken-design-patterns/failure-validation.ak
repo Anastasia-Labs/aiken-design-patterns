@@ -104,9 +104,9 @@
 //// NFT with `failure_parameters_asset_name`, apart from ADA. The inline
 //// `FailureParameters` datum supplies `max_mem` and `max_cpu` as the exact
 //// withdrawal allowances passed to this helper. A quorum of authorized signers
-//// approves the initial budgets and every update. Bootstrap also consumes the
-//// configured nonce. The signers choose these integer allowances independently
-//// of protocol parameters and are responsible for their values.
+//// approves the initial budgets and each spend from the multisig. Bootstrap
+//// consumes the configured nonce. The quorum can transfer the NFT to a new
+//// custodian who then controls the budgets independently of protocol parameters.
 ////
 //// The proof references the live configuration when it mints. Its budgets must
 //// match those committed by the producing transaction; an update can make
@@ -140,7 +140,7 @@ use cardano/transaction/output_reference
 /// Asset name of the singleton NFT carrying `FailureParameters`.
 pub const failure_parameters_asset_name: AssetName = "FAILURE_PARAMETERS"
 
-/// Maximum execution budgets selected by the configuration's trusted multisig.
+/// Maximum execution budgets set by the custodian of the configuration NFT.
 /// The parameters validator checks this inline datum's schema without imposing
 /// numeric bounds or deriving the values from protocol parameters.
 pub type FailureParameters {

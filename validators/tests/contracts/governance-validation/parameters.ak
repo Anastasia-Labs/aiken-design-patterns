@@ -487,9 +487,8 @@ test mint__rejects_wrong_asset_name() fail {
   mint(wrong_asset_name_tx)
 }
 
-// A selected output can omit the NFT while another output receives it. This
-// preserves ledger value conservation and isolates the custody check.
-const diverted_nft_output =
+// Only the indexed output can satisfy the NFT check.
+const key_nft_output =
   Output {
     ..configuration_output,
     address: address.from_verification_key(outsider_a),
@@ -501,7 +500,7 @@ const missing_nft_output =
 const missing_nft_bootstrap_tx =
   Transaction {
     ..balanced_bootstrap_tx,
-    outputs: [missing_nft_output, diverted_nft_output],
+    outputs: [missing_nft_output, key_nft_output],
   }
 
 const missing_nft_update_tx =
@@ -509,7 +508,7 @@ const missing_nft_update_tx =
     ..balanced_update_tx,
     outputs: [
       missing_nft_output,
-      diverted_nft_output,
+      key_nft_output,
       Output { ..unrelated_output, value: assets.from_lovelace(5_000_000) },
     ],
   }
@@ -568,7 +567,7 @@ const wrong_nft_policy_bootstrap_tx =
   Transaction {
     ..balanced_bootstrap_tx,
     inputs: [wrong_nft_policy_funding_input, nonce_input],
-    outputs: [wrong_nft_policy_output, diverted_nft_output, change_output],
+    outputs: [wrong_nft_policy_output, key_nft_output, change_output],
   }
 
 const wrong_nft_policy_update_tx =
@@ -578,7 +577,7 @@ const wrong_nft_policy_update_tx =
     outputs: [
       wrong_nft_policy_output,
       Output {
-        ..diverted_nft_output,
+        ..key_nft_output,
         value: assets.from_lovelace(4_000_000)
           |> assets.add(own_policy, gov.gov_action_lifespan_asset_name, 1),
       },
@@ -652,8 +651,7 @@ test spend__rejects_output_extra_other_policy_asset() fail {
   spend(extra_other_policy_asset_outputs.update)
 }
 
-// The destination must be this payment script, with no reference script.
-const wrong_script_outputs =
+const other_script_outputs =
   output_fixtures(
     Output {
       ..configuration_output,
@@ -662,11 +660,11 @@ const wrong_script_outputs =
   )
 
 test mint__rejects_output_wrong_script() fail {
-  mint(wrong_script_outputs.bootstrap)
+  mint(other_script_outputs.bootstrap)
 }
 
-test spend__rejects_output_wrong_script() fail {
-  spend(wrong_script_outputs.update)
+test spend__accepts_another_payment_script() {
+  spend(other_script_outputs.update)
 }
 
 const key_credential_outputs =
@@ -681,8 +679,15 @@ test mint__rejects_output_key_credential() fail {
   mint(key_credential_outputs.bootstrap)
 }
 
-test spend__rejects_output_key_credential() fail {
+test spend__accepts_key_credential() {
   spend(key_credential_outputs.update)
+}
+
+const handoff_below_threshold =
+  Transaction { ..key_credential_outputs.update, extra_signatories: [signer_a] }
+
+test spend__handoff_requires_quorum() fail {
+  spend(handoff_below_threshold)
 }
 
 const reference_script_outputs =
@@ -712,8 +717,12 @@ const update_at_one =
     ..update_tx,
     inputs: [unrelated_input, configuration_input],
     outputs: [
-      Output { ..unrelated_output, value: assets.from_lovelace(9_000_000) },
-      continuation_output,
+      Output {
+        ..unrelated_output,
+        value: assets.from_lovelace(9_000_000),
+        datum: continuation_output.datum,
+      },
+      Output { ..key_nft_output, datum: continuation_output.datum },
     ],
     redeemers: [Pair(Spend(own_outref), builtin.i_data(1))],
   }
@@ -729,7 +738,7 @@ test mint__selects_nonzero_output_index() {
   )
 }
 
-test spend__selects_nonzero_output_index() {
+test spend__transfers_to_key_at_nonzero_output_index() {
   contract.governance_parameters.spend(
     bootstrap_nonce,
     authorized_signers,
@@ -838,33 +847,33 @@ test spend__rejects_out_of_bounds_redeemer_output_index() fail {
   )
 }
 
-// The NFT goes to a key address: 5 ADA in = 4 ADA out + 1 ADA fee.
-// The quorum and spend redeemer are valid, so rejection isolates custody.
-const diverted_configuration_tx =
-  Transaction {
-    ..update_tx,
-    inputs: [configuration_input],
-    outputs: [
-      Output {
-        ..diverted_nft_output,
-        value: assets.from_lovelace(4_000_000)
-          |> assets.add(own_policy, gov.gov_action_lifespan_asset_name, 1),
-      },
-    ],
-    fee: 1_000_000,
-    redeemers: [Pair(Spend(own_outref), builtin.i_data(0))],
+// The handoff pays a valid inline integer on an unrelated output. The validator
+// must check the datum on the selected key output that actually holds the NFT.
+fn lifespan_datum_fixtures(datum: transaction.Datum) -> OutputFixtures {
+  OutputFixtures {
+    bootstrap: Transaction {
+      ..bootstrap_tx,
+      outputs: [Output { ..configuration_output, datum }, change_output],
+    },
+    update: Transaction {
+      ..update_tx,
+      outputs: [
+        Output { ..key_nft_output, datum },
+        Output {
+          ..unrelated_output,
+          value: assets.from_lovelace(9_000_000),
+          datum: continuation_output.datum,
+        },
+      ],
+    },
   }
-
-test spend__rejects_diverted_configuration_nft() fail {
-  spend(diverted_configuration_tx)
 }
 
-// Governance datums must be inline integers. The hash witness is present.
 const lifespan_datum_hash = {
     let data = builtin.i_data(initial_lifespan)
     let hash = builtin.blake2b_256(builtin.serialise_data(data))
-    let OutputFixtures { bootstrap, update } = output_fixtures(
-      Output { ..configuration_output, datum: DatumHash(hash) },
+    let OutputFixtures { bootstrap, update } = lifespan_datum_fixtures(
+      DatumHash(hash),
     )
     let datums = dict.singleton(hash, data)
     OutputFixtures {
@@ -881,37 +890,19 @@ test spend__lifespan_datum_rejects_hash() fail {
   spend(lifespan_datum_hash.update)
 }
 
-const missing_datum_bootstrap_tx =
-  Transaction {
-    ..balanced_bootstrap_tx,
-    outputs: [Output { ..configuration_output, datum: NoDatum }, change_output],
-  }
-
-const missing_datum_update_tx =
-  Transaction {
-    ..balanced_update_tx,
-    outputs: [
-      Output { ..continuation_output, datum: NoDatum },
-      Output { ..unrelated_output, value: assets.from_lovelace(9_000_000) },
-    ],
-  }
+const missing_lifespan_datum = lifespan_datum_fixtures(NoDatum)
 
 test mint__lifespan_datum_rejects_missing_datum() fail {
-  mint(missing_datum_bootstrap_tx)
+  mint(missing_lifespan_datum.bootstrap)
 }
 
 test spend__lifespan_datum_rejects_missing_datum() fail {
-  spend(missing_datum_update_tx)
+  spend(missing_lifespan_datum.update)
 }
 
 const lifespan_datum_constructor =
-  output_fixtures(
-    Output {
-      ..configuration_output,
-      datum: InlineDatum(
-        builtin.constr_data(0, [builtin.i_data(initial_lifespan)]),
-      ),
-    },
+  lifespan_datum_fixtures(
+    InlineDatum(builtin.constr_data(0, [builtin.i_data(initial_lifespan)])),
   )
 
 test mint__lifespan_datum_rejects_constructor() fail {

@@ -1,8 +1,8 @@
-//// Exercise datum callbacks independently of the governance integer schema.
+//// Exercise datum and destination callbacks with an application-specific schema.
 
 use aiken/builtin
 use aiken_design_patterns/multisig_parameters
-use cardano/address
+use cardano/address.{Address}
 use cardano/assets
 use cardano/transaction.{
   InlineDatum, Input, Mint, NoDatum, Output, OutputReference, Spend, Transaction,
@@ -48,9 +48,12 @@ const funding_output =
     reference_script: None,
   }
 
+const bootstrap_address =
+  address.from_script(own_policy) |> address.with_delegation_key(signer_a)
+
 const initial_output =
   Output {
-    address: address.from_script(own_policy),
+    address: bootstrap_address,
     value: assets.from_lovelace(5_000_000)
       |> assets.add(own_policy, asset_name, 1),
     datum: InlineDatum(initial_parameters),
@@ -92,8 +95,11 @@ const update_tx =
     redeemers: [Pair(Spend(own_outref), builtin.i_data(0))],
   }
 
-fn mint(tx: Transaction, validate_datum: fn(Data) -> Bool) -> Bool {
-  let datum <- multisig_parameters.validate_mint(
+fn mint(
+  tx: Transaction,
+  validate_parameters_output: fn(Data, Address) -> Bool,
+) -> Bool {
+  let datum, destination <- multisig_parameters.validate_mint(
     bootstrap_nonce,
     authorized_signers,
     2,
@@ -102,31 +108,77 @@ fn mint(tx: Transaction, validate_datum: fn(Data) -> Bool) -> Bool {
     own_policy,
     tx,
   )
-  validate_datum(datum)
+  validate_parameters_output(datum, destination)
 }
 
-fn spend(tx: Transaction, validate_datum: fn(Data) -> Bool) -> Bool {
-  let datum <- multisig_parameters.validate_spend(
+fn spend(
+  tx: Transaction,
+  output_index: Int,
+  validate_parameters_output: fn(Data, Address) -> Bool,
+) -> Bool {
+  let datum, destination <- multisig_parameters.validate_spend(
     authorized_signers,
     2,
     asset_name,
-    0,
+    output_index,
     own_outref,
     tx,
   )
-  validate_datum(datum)
+  validate_parameters_output(datum, destination)
 }
 
-test mint__accepts_record_datum_and_custom_asset_name() {
-  let datum <- mint(bootstrap_tx)
+test mint__callback_receives_record_datum_and_staked_address() {
+  let datum, destination <- mint(bootstrap_tx)
   expect parameters: ExampleParameters = datum
-  parameters == initial_parameters
+  and {
+    parameters == initial_parameters,
+    destination == bootstrap_address,
+  }
 }
 
 test spend__validates_continuing_record_datum() {
-  let datum <- spend(update_tx)
+  let datum, _destination <- spend(update_tx, 0)
   expect parameters: ExampleParameters = datum
   parameters == updated_parameters
+}
+
+const handoff_address =
+  funding_output.address |> address.with_delegation_key(signer_b)
+
+const handoff_tx =
+  Transaction {
+    ..update_tx,
+    outputs: [
+      Output {
+        ..funding_output,
+        value: assets.from_lovelace(2_000_000),
+        datum: InlineDatum(initial_parameters),
+      },
+      Output {
+        ..updated_output,
+        address: handoff_address,
+        value: assets.from_lovelace(2_000_000)
+          |> assets.add(own_policy, asset_name, 1),
+      },
+    ],
+    redeemers: [Pair(Spend(own_outref), builtin.i_data(1))],
+  }
+
+test spend__callback_receives_datum_and_address_from_indexed_output() {
+  let datum, destination <- spend(handoff_tx, 1)
+  expect parameters: ExampleParameters = datum
+  and {
+    parameters == updated_parameters,
+    destination == handoff_address,
+  }
+}
+
+test spend__callback_can_reject_the_destination() {
+  let accepted = {
+    let _datum, destination <- spend(handoff_tx, 1)
+    destination == funding_output.address
+  }
+  !accepted
 }
 
 const wrong_schema_bootstrap_tx =
@@ -147,13 +199,13 @@ const wrong_schema_update_tx =
   }
 
 test mint__callback_rejects_wrong_datum_schema() fail {
-  let datum <- mint(wrong_schema_bootstrap_tx)
+  let datum, _destination <- mint(wrong_schema_bootstrap_tx)
   expect _: ExampleParameters = datum
   True
 }
 
 test spend__callback_rejects_wrong_datum_schema() fail {
-  let datum <- spend(wrong_schema_update_tx)
+  let datum, _destination <- spend(wrong_schema_update_tx, 0)
   expect _: ExampleParameters = datum
   True
 }
@@ -186,18 +238,18 @@ const missing_nft_update_tx =
   }
 
 test mint__rejects_missing_nft_with_permissive_callback() fail {
-  let _datum <- mint(missing_nft_bootstrap_tx)
+  let _datum, _destination <- mint(missing_nft_bootstrap_tx)
   True
 }
 
 test spend__rejects_missing_nft_with_permissive_callback() fail {
-  let _datum <- spend(missing_nft_update_tx)
+  let _datum, _destination <- spend(missing_nft_update_tx, 0)
   True
 }
 
 test mint__propagates_callback_false() {
   let accepted = {
-    let _datum <- mint(bootstrap_tx)
+    let _datum, _destination <- mint(bootstrap_tx)
     False
   }
   !accepted
@@ -205,18 +257,18 @@ test mint__propagates_callback_false() {
 
 test spend__propagates_callback_false() {
   let accepted = {
-    let _datum <- spend(update_tx)
+    let _datum, _destination <- spend(update_tx, 0)
     False
   }
   !accepted
 }
 
 test mint__propagates_callback_failure() fail {
-  let _datum <- mint(bootstrap_tx)
+  let _datum, _destination <- mint(bootstrap_tx)
   fail
 }
 
 test spend__propagates_callback_failure() fail {
-  let _datum <- spend(update_tx)
+  let _datum, _destination <- spend(update_tx, 0)
   fail
 }

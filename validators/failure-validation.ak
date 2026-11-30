@@ -105,10 +105,10 @@ validator failure_proof(
 }
 
 /// Multisig-controlled configuration for maximum memory and CPU budgets.
-/// Its applied hash is both the configuration NFT policy ID and spending-script
-/// hash. A quorum approves the bootstrap mint and every update. The shared
-/// helpers enforce that quorum and the NFT lifecycle. These continuations
-/// validate the two integer fields of `FailureParameters`.
+/// Its applied hash identifies the NFT policy and initial payment script.
+/// A quorum approves the bootstrap mint and each spend from this validator.
+/// The indexed output carries the NFT and an inline `FailureParameters` datum
+/// at the chosen address. The callbacks validate both integer fields.
 /// The values are trusted configuration with no numeric bounds.
 /// `failure_proof` references this NFT's live UTxO to authenticate those budgets.
 validator failure_parameters(
@@ -122,7 +122,7 @@ validator failure_parameters(
     own_outref: OutputReference,
     tx: Transaction,
   ) {
-    let continuing_parameters_data <- multisig_parameters.validate_spend(
+    let continuing_parameters_data, _destination <- multisig_parameters.validate_spend(
       authorized_signers,
       threshold,
       failure_validation.failure_parameters_asset_name,
@@ -136,7 +136,7 @@ validator failure_parameters(
   }
 
   mint(output_index: Int, own_policy: PolicyId, tx: Transaction) {
-    let parameters_data <- multisig_parameters.validate_mint(
+    let parameters_data, _destination <- multisig_parameters.validate_mint(
       bootstrap_nonce,
       authorized_signers,
       threshold,
