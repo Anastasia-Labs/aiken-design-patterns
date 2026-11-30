@@ -13,6 +13,7 @@
         * [Merkelized Validator](#merkelized-validator)
         * [Parameter Validation](#parameter-validation)
         * [Linked List](#linked-list)
+        * [Multisig Parameters](#multisig-parameters)
         * [Governance Validation](#governance-validation)
     * [License](#license)
 
@@ -48,6 +49,7 @@ use aiken_design_patterns/singular_utxo_indexer
 use aiken_design_patterns/stake_validator
 use aiken_design_patterns/tx_level_minter
 use aiken_design_patterns/governance_validation
+use aiken_design_patterns/multisig_parameters
 ```
 
 Check out `validators/examples` to see how the exposed functions can be used.
@@ -436,6 +438,43 @@ provided, or through custom validation that proves the same invariants. Example
 validators in this repository demonstrate API wiring, but they do not replace
 contract-specific authorization or state-transition invariants.
 
+### Multisig Parameters
+
+This pattern stores mutable application parameters in the inline datum of a
+singleton NFT UTxO. A bootstrap nonce permits its one-time creation. A quorum
+of distinct authorized signers approves creation and each spend from the
+multisig. Each application chooses the NFT asset name and datum schema.
+
+The `multisig_parameters` module provides two helpers:
+
+- `validate_mint` consumes the bootstrap nonce and requires exactly one
+  configuration NFT to be minted, with no other minting. The mint redeemer
+  selects the output that must hold the NFT at the multisig payment script.
+  The authorized signer list must contain distinct keys and the threshold must
+  be positive.
+  The transaction must declare at least `threshold` authorized keys as
+  required signers and supply their witnesses. A nonce owner
+  who is an authorized signer counts when their key is declared.
+- `validate_spend` authenticates the consumed configuration NFT and checks the
+  signature threshold. The integer spend redeemer, `continuation_output_index`,
+  selects the output that must hold the same NFT and its validated inline datum.
+  The quorum may send it to any key or script address and change the ADA amount.
+  The recipient's payment credential governs the next spend.
+
+Use these helpers in the mint and spend handlers of the same concrete
+validator, with a fixed nonce, signer list, threshold, and asset name. Pass the
+handler's actual transaction and own policy ID or output reference, and ensure
+each mint and spend of that validator uses the corresponding helper. The
+selected output must contain only ADA and the NFT, carry an inline datum, and
+have no reference script.
+
+Each helper takes a `validate_parameters_output` callback of type
+`fn(Data, Address) -> Bool`. With backpassing, `let datum, destination <- ...`
+binds the indexed NFT output's inline datum and full address, including the
+optional staking credential. An application can decode `datum` and require
+`destination == allowed_address` to restrict transfers. Returning `False` or
+failing rejects the transaction.
+
 ### Governance Validation
 
 Many contracts and protocols on Cardano rely on parameters that need to change
@@ -494,6 +533,13 @@ contract for governance authorization. This is separate from
 `required_script_for_final_burn`, which is selected per proposal and enforces
 that proposal's final action.
 
+For the fee example, a protocol can use a multisig instance that mints
+`PROTOCOL_PARAMETERS` and validates an inline `ExampleParameters { protocol_fee }`
+datum. Its quorum can transfer the NFT to the governed `parameters_contract`.
+Use the receiving contract's hash as the proposal's `subject_script_hash`.
+Apply `double_the_protocol_fee` to the original multisig policy ID and use the
+resulting withdrawal script hash as `required_script_for_final_burn`.
+
 This is an intentional responsibility split. The governance policy constrains
 its own PASS burn and proposer reimbursement, while the stable subject and
 proposal-specific withdrawal scripts inspect the full transaction and enforce
@@ -526,9 +572,10 @@ operation. An `AddProposal` transaction has a validity interval of at most ten
 minutes. Its `valid_until` is the interval's upper bound plus the lifespan in
 the inline datum of the reference UTxO carrying the `GOV_ACTION_LIFESPAN` NFT.
 That lifespan is trusted configuration. In the example, the
-`governance_parameters` validator mints the NFT once using its bootstrap nonce,
-and a configured threshold of distinct authorized signers controls every update
-to its integer datum. The governance validator authenticates that UTxO but does
+`governance_parameters` validator uses [Multisig Parameters](#multisig-parameters)
+to mint the NFT once using its bootstrap nonce. The configured quorum approves
+the initial lifespan and each spend from that validator.
+The governance validator authenticates that UTxO but does
 not derive or bound the lifespan. Its baseline must equal the current
 governance-action ratification period plus one epoch for enactment, observation,
 and minting the `PassedProposal`: a six-epoch ratification period therefore
