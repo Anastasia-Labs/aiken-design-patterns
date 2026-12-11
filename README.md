@@ -14,6 +14,7 @@
         * [Parameter Validation](#parameter-validation)
         * [Linked List](#linked-list)
         * [Governance Validation](#governance-validation)
+        * [NFT-Guarded Wallet](#nft-guarded-wallet)
     * [License](#license)
 
 <!-- vim-markdown-toc -->
@@ -547,6 +548,33 @@ requirement.
 See the generated
 [governance validation module documentation](https://anastasia-labs.github.io/aiken-design-patterns/aiken_design_patterns/governance_validation.html)
 for the full API and transaction requirements.
+
+### NFT-Guarded Wallet
+
+An NFT-guarded wallet holds funds at a stable script address. Whoever can
+spend the UTxO holding the guard NFT can authorize a spend from the wallet.
+Keep the NFT at a separate address whose spending rules identify its custodian.
+
+This lets a protocol prepare for a future weakness in public key hashes.
+For example, a treasury can keep its funds at the wallet address while a
+key-based address holds the NFT. While the custodian still has exclusive
+control, they can move just the NFT to a script that uses an unaffected
+authorization method. The funds stay in place, and protocols that use the
+treasury address can keep using it without an upgrade. This protection depends
+on the wallet's own script hash remaining secure.
+
+The [wallet validators](validators/nft-guarded-wallet.ak) offer two ways to
+choose the guard NFT.
+
+- `own_nft(nonce, asset_name)` mints one NFT under the wallet's own policy.
+  Minting consumes the UTxO identified by `nonce`, so it can happen only once.
+- `supplied_nft(nft_policy_id, nft_asset_name)` uses an existing NFT. Its
+  minting policy must guarantee that only one unit can exist.
+
+To spend wallet funds, include a withdrawal under the wallet's script hash.
+The spend redeemer is the index of that withdrawal, and the withdrawal redeemer
+is the index of the spending input carrying exactly one unit of the guard NFT.
+A zero withdrawal suffices. The NFT input may also carry other assets.
 
 ## License
 
