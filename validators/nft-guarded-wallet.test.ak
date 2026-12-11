@@ -41,19 +41,21 @@ const wallet_input =
     },
   }
 
-fn holder_input(policy: PolicyId, name: AssetName) -> Input {
+fn holder_input(policy: PolicyId, name: AssetName, quantity: Int) -> Input {
   Input {
     output_reference: OutputReference(transaction.placeholder.id, 2),
     output: Output {
       ..funding_input.output,
       value: funding_input.output.value
         |> assets.add(other_policy, "Additional", 3)
-        |> assets.add(policy, name, 1),
+        |> assets.add(policy, name, quantity),
     },
   }
 }
 
-const nft_input = holder_input(wallet_policy, guard_name)
+const nft_input = holder_input(wallet_policy, guard_name, 1)
+
+const supplied_nft_input = holder_input(other_policy, guard_name, 1)
 
 const guard_mint = assets.from_asset(wallet_policy, guard_name, 1)
 
@@ -74,12 +76,19 @@ const spend_tx =
     withdrawals: [Pair(Script(other_policy), 0), Pair(Script(wallet_policy), 0)],
   }
 
+const supplied_spend_tx =
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [funding_input, wallet_input, supplied_nft_input],
+    withdrawals: [Pair(Script(wallet_policy), 0)],
+  }
+
 fn mint(tx: Transaction) -> Bool {
-  wallet.nft_guarded_wallet.mint(nonce, guard_name, #"abcd", wallet_policy, tx)
+  wallet.own_nft.mint(nonce, guard_name, #"abcd", wallet_policy, tx)
 }
 
 fn spend(index: Int, tx: Transaction) -> Bool {
-  wallet.nft_guarded_wallet.spend(
+  wallet.own_nft.spend(
     nonce,
     guard_name,
     None,
@@ -90,8 +99,23 @@ fn spend(index: Int, tx: Transaction) -> Bool {
 }
 
 fn withdraw(index: Int, tx: Transaction) -> Bool {
-  wallet.nft_guarded_wallet.withdraw(
-    nonce,
+  wallet.own_nft.withdraw(nonce, guard_name, index, Script(wallet_policy), tx)
+}
+
+fn supplied_spend(index: Int, tx: Transaction) -> Bool {
+  wallet.supplied_nft.spend(
+    other_policy,
+    guard_name,
+    None,
+    index,
+    wallet_input.output_reference,
+    tx,
+  )
+}
+
+fn supplied_withdraw(index: Int, tx: Transaction) -> Bool {
+  wallet.supplied_nft.withdraw(
+    other_policy,
     guard_name,
     index,
     Script(wallet_policy),
@@ -209,14 +233,20 @@ test withdraw_rejects_nft_only_in_reference_inputs() fail {
 test withdraw_rejects_wrong_policy() fail {
   withdraw(
     0,
-    Transaction { ..spend_tx, inputs: [holder_input(other_policy, guard_name)] },
+    Transaction {
+      ..spend_tx,
+      inputs: [holder_input(other_policy, guard_name, 1)],
+    },
   )
 }
 
 test withdraw_rejects_wrong_name() fail {
   withdraw(
     0,
-    Transaction { ..spend_tx, inputs: [holder_input(wallet_policy, "Other")] },
+    Transaction {
+      ..spend_tx,
+      inputs: [holder_input(wallet_policy, "Other", 1)],
+    },
   )
 }
 
@@ -226,4 +256,60 @@ test withdraw_rejects_negative_index() fail {
 
 test withdraw_rejects_out_of_range_index() fail {
   withdraw(3, spend_tx)
+}
+
+test supplied_nft_authorizes_spend_with_external_guard() {
+  and {
+    supplied_spend(0, supplied_spend_tx),
+    supplied_withdraw(2, supplied_spend_tx),
+  }
+}
+
+test supplied_spend_rejects_withdrawal_under_nft_policy() fail {
+  supplied_spend(
+    0,
+    Transaction {
+      ..supplied_spend_tx,
+      withdrawals: [Pair(Script(other_policy), 0)],
+    },
+  )
+}
+
+test supplied_withdraw_rejects_wrong_input_index() fail {
+  supplied_withdraw(1, supplied_spend_tx)
+}
+
+test supplied_withdraw_rejects_nft_only_in_reference_inputs() fail {
+  supplied_withdraw(
+    0,
+    Transaction {
+      ..supplied_spend_tx,
+      inputs: [wallet_input],
+      reference_inputs: [supplied_nft_input],
+    },
+  )
+}
+
+test supplied_withdraw_rejects_wallet_policy_token() fail {
+  supplied_withdraw(2, spend_tx)
+}
+
+test supplied_withdraw_rejects_wrong_name() fail {
+  supplied_withdraw(
+    0,
+    Transaction {
+      ..supplied_spend_tx,
+      inputs: [holder_input(other_policy, "Other", 1)],
+    },
+  )
+}
+
+test supplied_withdraw_rejects_two_units() fail {
+  supplied_withdraw(
+    0,
+    Transaction {
+      ..supplied_spend_tx,
+      inputs: [holder_input(other_policy, guard_name, 2)],
+    },
+  )
 }
