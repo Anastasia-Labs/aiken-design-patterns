@@ -572,9 +572,18 @@ choose the guard NFT.
   minting policy must guarantee that only one unit can exist.
 
 To spend wallet funds, include a withdrawal under the wallet's script hash.
-The spend redeemer is the index of that withdrawal, and the withdrawal redeemer
-is the index of the spending input carrying exactly one unit of the guard NFT.
-A zero withdrawal suffices. The NFT input may also carry other assets.
+A zero withdrawal suffices. Use zero-based indices in ledger order.
+
+- For each wallet input, pass `Pair(own_input_index, withdrawal_index)` as
+  its spend redeemer. The first index selects that input in `tx.inputs`.
+  Its output reference must match the one being spent. The second index
+  selects the wallet's withdrawal in `tx.withdrawals`.
+- For the withdrawal redeemer, pass the index in `tx.inputs` of the input
+  carrying exactly one unit of the guard NFT. It may also carry other assets.
+
+For example, if wallet inputs occupy positions 0 and 2, the guard occupies
+position 1 and the wallet has the only withdrawal, use spend redeemers
+`Pair(0, 0)` and `Pair(2, 0)` with the shared withdrawal redeemer `1`.
 
 ## License
 

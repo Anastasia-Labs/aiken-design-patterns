@@ -41,6 +41,12 @@ const wallet_input =
     },
   }
 
+const second_wallet_input =
+  Input {
+    ..wallet_input,
+    output_reference: OutputReference(transaction.placeholder.id, 3),
+  }
+
 fn holder_input(policy: PolicyId, name: AssetName, quantity: Int) -> Input {
   Input {
     output_reference: OutputReference(transaction.placeholder.id, 2),
@@ -83,17 +89,30 @@ const supplied_spend_tx =
     withdrawals: [Pair(Script(wallet_policy), 0)],
   }
 
+const batch_tx =
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [wallet_input, nft_input, second_wallet_input],
+    withdrawals: [Pair(Script(wallet_policy), 0)],
+  }
+
+const supplied_batch_tx =
+  Transaction {
+    ..batch_tx,
+    inputs: [wallet_input, supplied_nft_input, second_wallet_input],
+  }
+
 fn mint(tx: Transaction) -> Bool {
   wallet.own_nft.mint(nonce, guard_name, #"abcd", wallet_policy, tx)
 }
 
-fn spend(index: Int, tx: Transaction) -> Bool {
+fn spend(input: Input, redeemer: Pair<Int, Int>, tx: Transaction) -> Bool {
   wallet.own_nft.spend(
     nonce,
     guard_name,
     None,
-    index,
-    wallet_input.output_reference,
+    redeemer,
+    input.output_reference,
     tx,
   )
 }
@@ -102,13 +121,17 @@ fn withdraw(index: Int, tx: Transaction) -> Bool {
   wallet.own_nft.withdraw(nonce, guard_name, index, Script(wallet_policy), tx)
 }
 
-fn supplied_spend(index: Int, tx: Transaction) -> Bool {
+fn supplied_spend(
+  input: Input,
+  redeemer: Pair<Int, Int>,
+  tx: Transaction,
+) -> Bool {
   wallet.supplied_nft.spend(
     other_policy,
     guard_name,
     None,
-    index,
-    wallet_input.output_reference,
+    redeemer,
+    input.output_reference,
     tx,
   )
 }
@@ -183,12 +206,13 @@ test mint_rejects_burn() fail {
 }
 
 test spend_accepts_zero_withdrawal_at_given_index() {
-  spend(1, spend_tx)
+  spend(wallet_input, Pair(1, 1), spend_tx)
 }
 
 test spend_accepts_positive_withdrawal() {
   spend(
-    1,
+    wallet_input,
+    Pair(1, 1),
     Transaction {
       ..spend_tx,
       withdrawals: [
@@ -199,16 +223,40 @@ test spend_accepts_positive_withdrawal() {
   )
 }
 
-test spend_rejects_another_credential_at_index() fail {
-  spend(0, spend_tx)
+test spends_share_one_withdrawal() {
+  and {
+    spend(wallet_input, Pair(0, 0), batch_tx),
+    spend(second_wallet_input, Pair(2, 0), batch_tx),
+    withdraw(1, batch_tx),
+  }
+}
+
+test spend_rejects_another_input_of_the_same_wallet() fail {
+  spend(wallet_input, Pair(2, 0), batch_tx)
+}
+
+test spend_rejects_guard_as_own_input() fail {
+  spend(wallet_input, Pair(2, 1), spend_tx)
+}
+
+test spend_rejects_negative_input_index() fail {
+  spend(wallet_input, Pair(-1, 1), spend_tx)
+}
+
+test spend_rejects_out_of_range_input_index() fail {
+  spend(wallet_input, Pair(3, 1), spend_tx)
+}
+
+test spend_rejects_another_credential_at_withdrawal_index() fail {
+  spend(wallet_input, Pair(1, 0), spend_tx)
 }
 
 test spend_requires_a_withdrawal() fail {
-  spend(0, Transaction { ..spend_tx, withdrawals: [] })
+  spend(wallet_input, Pair(1, 0), Transaction { ..spend_tx, withdrawals: [] })
 }
 
-test spend_rejects_out_of_range_index() fail {
-  spend(2, spend_tx)
+test spend_rejects_out_of_range_withdrawal_index() fail {
+  spend(wallet_input, Pair(1, 2), spend_tx)
 }
 
 test withdraw_accepts_nft_alongside_other_assets() {
@@ -260,14 +308,39 @@ test withdraw_rejects_out_of_range_index() fail {
 
 test supplied_nft_authorizes_spend_with_external_guard() {
   and {
-    supplied_spend(0, supplied_spend_tx),
+    supplied_spend(wallet_input, Pair(1, 0), supplied_spend_tx),
     supplied_withdraw(2, supplied_spend_tx),
   }
 }
 
+test supplied_spends_share_one_withdrawal() {
+  and {
+    supplied_spend(wallet_input, Pair(0, 0), supplied_batch_tx),
+    supplied_spend(second_wallet_input, Pair(2, 0), supplied_batch_tx),
+    supplied_withdraw(1, supplied_batch_tx),
+  }
+}
+
+test supplied_spend_rejects_another_input_of_the_same_wallet() fail {
+  supplied_spend(wallet_input, Pair(2, 0), supplied_batch_tx)
+}
+
+test supplied_spend_rejects_guard_as_own_input() fail {
+  supplied_spend(wallet_input, Pair(2, 0), supplied_spend_tx)
+}
+
+test supplied_spend_rejects_negative_input_index() fail {
+  supplied_spend(wallet_input, Pair(-1, 0), supplied_spend_tx)
+}
+
+test supplied_spend_rejects_out_of_range_input_index() fail {
+  supplied_spend(wallet_input, Pair(3, 0), supplied_spend_tx)
+}
+
 test supplied_spend_rejects_withdrawal_under_nft_policy() fail {
   supplied_spend(
-    0,
+    wallet_input,
+    Pair(1, 0),
     Transaction {
       ..supplied_spend_tx,
       withdrawals: [Pair(Script(other_policy), 0)],
