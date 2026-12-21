@@ -42,11 +42,11 @@ validator fund_shares(issuer: crypto.VerificationKey, fund: Address) {
     expect [Pair("SHARE", shares)] = assets.tokens(mint, own_policy)
       |> dict.to_pairs
 
-    and {
-      address == fund,
-      assets.expect_lovelace_of(deposit) == shares * 1_000_000,
-      assets.expect_quantity_of(payout, own_policy, "SHARE") == shares,
-    }
+    expect address == fund
+    expect assets.expect_lovelace_of(deposit) == shares * 1_000_000
+    expect assets.expect_quantity_of(payout, own_policy, "SHARE") == shares
+
+    True
   }
 
   else(_) {

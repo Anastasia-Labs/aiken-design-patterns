@@ -176,24 +176,24 @@ test unregister__ignores_other_scripts_and_keys_with_identical_bytes() {
 }
 
 test publish__both_adjacent() {
-  and {
-    proof_registration(pair),
-    proof_unregistration(pair),
-  }
+  expect proof_registration(pair)
+  expect proof_unregistration(pair)
+
+  True
 }
 
 test publish__both_surrounded() {
-  and {
-    proof_registration(surrounded_pair),
-    proof_unregistration(surrounded_pair),
-  }
+  expect proof_registration(surrounded_pair)
+  expect proof_unregistration(surrounded_pair)
+
+  True
 }
 
 test publish__ignores_pool_keys_and_proxy_named_by_another_credential() {
-  and {
-    proof_registration(other_authorizers),
-    proof_unregistration(other_authorizers),
-  }
+  expect proof_registration(other_authorizers)
+  expect proof_unregistration(other_authorizers)
+
+  True
 }
 
 test publish__unsupported_current_certificate() fail {
