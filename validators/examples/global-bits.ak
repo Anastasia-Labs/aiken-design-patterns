@@ -5,9 +5,9 @@ use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{Signature, VerificationKeyHash}
 use aiken_design_patterns/global_bits
-use cardano/address.{Address, Script, VerificationKey}
+use cardano/address.{Address, VerificationKey}
 use cardano/assets.{PolicyId}
-use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
+use cardano/certificate.{Certificate}
 use cardano/transaction.{Output, Transaction}
 
 /// The issuer applies `revocation_bit` to the issuer and investor key hashes
@@ -17,10 +17,8 @@ validator fund_shares(issuer: crypto.VerificationKey, fund: Address) {
   mint(approval: Signature, own_policy: PolicyId, tx: Transaction) {
     let Transaction { certificates, outputs, mint, .. } = tx
 
-    // Start with the certificate pair. The bit's unregistration handler
-    // checks the preceding registration and the investor's signature.
-    expect [_, proof, ..] = certificates
-    expect UnregisterCredential { credential: Script(bit_hash), .. } = proof
+    // The issuer's approval below binds the proof to this investor's bit.
+    let bit_hash <- global_bits.validate_unset_at(certificates, 0)
 
     expect [payment, receipt, ..] = outputs
     let Output { address, value: deposit, .. } = payment
@@ -55,23 +53,13 @@ validator revocation_bit(
 ) {
   publish(_redeemer: Void, certificate: Certificate, tx: Transaction) {
     let Transaction { certificates, extra_signatories, .. } = tx
-    when certificate is {
-      RegisterCredential { .. } -> or {
-          list.has(extra_signatories, issuer),
-          global_bits.register_to_prove_not_registered(
-            certificate,
-            certificates,
-          ),
-        }
-      UnregisterCredential { .. } -> and {
-          list.has(extra_signatories, investor),
-          global_bits.unregister_to_prove_not_registered(
-            certificate,
-            certificates,
-          ),
-        }
-      _ -> False
-    }
+
+    let select <- global_bits.validate_publish(certificate, certificates)
+    select(
+      fn() { list.has(extra_signatories, issuer) },
+      fn() { False },
+      fn() { list.has(extra_signatories, investor) },
+    )
   }
 
   else(_) {
