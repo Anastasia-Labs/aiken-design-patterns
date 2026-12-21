@@ -44,9 +44,12 @@ validator fund_shares(issuer: crypto.VerificationKey, fund: Address) {
   }
 }
 
-/// In Dijkstra, the issuer revokes approval with a standalone registration.
-/// Every unregistration requires a fresh registration immediately before it,
-/// which the ledger rejects once the bit is set.
+/// This example relies on post-Conway rules that require this script to run
+/// whenever its stake credential is registered. Only the issuer can revoke
+/// approval with a standalone registration.
+///
+/// The investor can prove the bit is unset by registering and immediately
+/// unregistering it. Once the bit is set, the ledger rejects that registration.
 validator revocation_bit(
   issuer: VerificationKeyHash,
   investor: VerificationKeyHash,

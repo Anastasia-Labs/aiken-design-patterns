@@ -1,10 +1,12 @@
 //// A script stake credential stores one bit in its registration status.
 //// The bit is set while registered and unset while unregistered.
 ////
-//// This pattern assumes the Dijkstra ledger runs `publish` separately for
-//// each script registration and unregistration. Registration requires an
-//// unregistered credential. Unregistration requires a registered credential
-//// with a zero reward balance.
+//// This pattern requires a post-Conway ledger that runs `publish` separately
+//// for each registration and unregistration of the script credential.
+//// Without that guarantee, someone could set the bit without authorization.
+////
+//// Registration requires an unregistered credential. Unregistration requires
+//// a registered credential with a zero reward balance.
 ////
 //// A withdrawal, even for zero Lovelace, requires a registered account and
 //// runs its script's `withdraw` handler. The ledger applies withdrawals
