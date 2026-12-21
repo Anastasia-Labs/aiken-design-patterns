@@ -57,7 +57,7 @@ validator revocation_bit(
   publish(_redeemer: Void, certificate: Certificate, tx: Transaction) {
     let Transaction { certificates, extra_signatories, .. } = tx
 
-    let select <- global_bits.validate_publish(certificate, certificates)
+    let select <- global_bits.bit_publish_handler(certificate, certificates)
     select(
       fn() { list.has(extra_signatories, issuer) },
       fn() { False },

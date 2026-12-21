@@ -1,6 +1,6 @@
 use aiken/builtin
 use aiken_design_patterns/global_bits.{
-  validate_publish, validate_set_at, validate_unset_at, validate_withdraw,
+  bit_publish_handler, bit_withdraw_handler, validate_set_at, validate_unset_at,
 }
 use cardano/address.{Script, VerificationKey}
 use cardano/certificate.{
@@ -100,43 +100,43 @@ fn allow_any_action(
   current: Certificate,
   certificates: List<Certificate>,
 ) -> Bool {
-  let _select <- validate_publish(current, certificates)
+  let _select <- bit_publish_handler(current, certificates)
   True
 }
 
 fn proof_registration(certificates: List<Certificate>) -> Bool {
-  let _select <- validate_publish(register, certificates)
+  let _select <- bit_publish_handler(register, certificates)
   fail @"The registration must delegate authorization"
 }
 
 fn proof_unregistration(certificates: List<Certificate>) -> Bool {
-  let select <- validate_publish(unregister, certificates)
+  let select <- bit_publish_handler(unregister, certificates)
   select(fn() { fail }, fn() { fail }, fn() { True })
 }
 
 test publish__standalone_set() {
-  let select <- validate_publish(register, [register])
+  let select <- bit_publish_handler(register, [register])
   select(fn() { True }, fn() { fail }, fn() { fail })
 }
 
 test publish__standalone_clear() {
-  let select <- validate_publish(unregister, [unregister])
+  let select <- bit_publish_handler(unregister, [unregister])
   select(fn() { fail }, fn() { True }, fn() { fail })
 }
 
 test publish__other_unregistration_does_not_form_a_pair() {
-  let select <- validate_publish(register, [register, other_unregister])
+  let select <- bit_publish_handler(register, [register, other_unregister])
   select(fn() { True }, fn() { fail }, fn() { fail })
 }
 
 test publish__other_registration_does_not_form_a_pair() {
-  let select <- validate_publish(unregister, [other_register, unregister])
+  let select <- bit_publish_handler(unregister, [other_register, unregister])
   select(fn() { fail }, fn() { True }, fn() { fail })
 }
 
 test publish__set_denied() {
   let accepted = {
-    let select <- validate_publish(register, [register])
+    let select <- bit_publish_handler(register, [register])
     select(fn() { False }, fn() { fail }, fn() { fail })
   }
   !accepted
@@ -144,7 +144,7 @@ test publish__set_denied() {
 
 test publish__clear_denied() {
   let accepted = {
-    let select <- validate_publish(unregister, [unregister])
+    let select <- bit_publish_handler(unregister, [unregister])
     select(fn() { fail }, fn() { False }, fn() { fail })
   }
   !accepted
@@ -153,7 +153,7 @@ test publish__clear_denied() {
 test publish__proof_denied_by_unregistration() {
   expect proof_registration(pair)
   let accepted = {
-    let select <- validate_publish(unregister, pair)
+    let select <- bit_publish_handler(unregister, pair)
     select(fn() { fail }, fn() { fail }, fn() { False })
   }
   !accepted
@@ -226,7 +226,7 @@ test register__empty_list() fail {
 
 test register__missing_unregistration_requires_set_authorization() {
   let accepted = {
-    let select <- validate_publish(register, [other_register, register])
+    let select <- bit_publish_handler(register, [other_register, register])
     select(fn() { False }, fn() { fail }, fn() { True })
   }
   !accepted
@@ -234,7 +234,7 @@ test register__missing_unregistration_requires_set_authorization() {
 
 test register__wrong_unregistration_requires_set_authorization() {
   let accepted = {
-    let select <- validate_publish(register, [register, other_unregister])
+    let select <- bit_publish_handler(register, [register, other_unregister])
     select(fn() { False }, fn() { fail }, fn() { True })
   }
   !accepted
@@ -389,55 +389,55 @@ test unset_at__key_pair() fail {
 }
 
 test withdraw__zero() {
-  let amount <- validate_withdraw(target, zero_withdrawal)
+  let amount <- bit_withdraw_handler(target, zero_withdrawal)
   amount == 0
 }
 
 test withdraw__positive() {
-  let amount <- validate_withdraw(target, rewards)
+  let amount <- bit_withdraw_handler(target, rewards)
   amount == 2_000_000
 }
 
 test withdraw__selects_current_script() {
-  let amount <- validate_withdraw(other, rewards)
+  let amount <- bit_withdraw_handler(other, rewards)
   amount == 0
 }
 
 test withdraw__authorization_denied() {
   let accepted = {
-    let amount <- validate_withdraw(target, rewards)
+    let amount <- bit_withdraw_handler(target, rewards)
     amount == 0
   }
   !accepted
 }
 
 test withdraw__missing() fail {
-  let _amount <- validate_withdraw(target, [])
+  let _amount <- bit_withdraw_handler(target, [])
   True
 }
 
 test withdraw__different_script() fail {
-  let _amount <- validate_withdraw(other, zero_withdrawal)
+  let _amount <- bit_withdraw_handler(other, zero_withdrawal)
   True
 }
 
 test withdraw__key_with_same_bytes() fail {
-  let _amount <- validate_withdraw(target, key_withdrawal)
+  let _amount <- bit_withdraw_handler(target, key_withdrawal)
   True
 }
 
 test withdraw__key_credential() fail {
-  let _amount <- validate_withdraw(VerificationKey(hash), key_withdrawal)
+  let _amount <- bit_withdraw_handler(VerificationKey(hash), key_withdrawal)
   True
 }
 
 test withdraw__drain_rewards_and_clear() {
   let authorized = {
-    let amount <- validate_withdraw(target, rewards)
+    let amount <- bit_withdraw_handler(target, rewards)
     amount == 2_000_000
   }
   expect authorized
-  let select <- validate_publish(unregister, [unregister])
+  let select <- bit_publish_handler(unregister, [unregister])
   select(fn() { fail }, fn() { True }, fn() { fail })
 }
 

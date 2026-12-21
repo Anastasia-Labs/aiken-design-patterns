@@ -35,8 +35,8 @@ use cardano/certificate.{
 pub type PublishSelector<a> =
   fn(fn() -> a, fn() -> a, fn() -> a) -> a
 
-/// Pass the current `publish` certificate and all of `tx.certificates`.
-/// Route every certificate authorized by the bit script through this helper.
+/// Call this from the bit validator's `publish` endpoint for every certificate
+/// it authorizes. Pass the current certificate and all of `tx.certificates`.
 /// In `authorize`, call the selector with your three authorization rules and
 /// return its result.
 ///
@@ -45,7 +45,7 @@ pub type PublishSelector<a> =
 /// script prove the bit stays unset. The registration defers to the matching
 /// unregistration, which checks the whole list and selects `on_prove_unset`
 /// once. No other certificate may require this script's authorization.
-pub fn validate_publish(
+pub fn bit_publish_handler(
   certificate: Certificate,
   certificates: List<Certificate>,
   authorize: fn(PublishSelector<Bool>) -> Bool,
@@ -162,11 +162,13 @@ fn scan(
   }
 }
 
-/// Pass the current `withdraw` credential and `tx.withdrawals`. Authorize the
-/// amount in Lovelace, which may be zero. The ledger checks the balance.
+/// Call this from the bit validator's `withdraw` endpoint with the current
+/// credential and `tx.withdrawals`. Authorize the amount in Lovelace, which
+/// may be zero. The ledger checks the balance.
+///
 /// Withdrawing the full balance allows a separately authorized clear in the
 /// same transaction. Use `validate_set_at` to require that the bit stays set.
-pub fn validate_withdraw(
+pub fn bit_withdraw_handler(
   credential: Credential,
   withdrawals: Pairs<Credential, Lovelace>,
   authorize: fn(Lovelace) -> Bool,
@@ -178,8 +180,8 @@ pub fn validate_withdraw(
 /// Read an unset bit from any handler. `proof_index` is the zero-based index
 /// of the registration in `tx.certificates`. Check the adjacent unregistration
 /// for the same script, then authenticate the script hash against the expected
-/// bit validator. Its `validate_publish` handler must check the complete
-/// certificate list and authorize the proof.
+/// bit validator. That validator must use `bit_publish_handler` to check the
+/// complete certificate list and authorize the proof.
 pub fn validate_unset_at(
   certificates: List<Certificate>,
   proof_index: Int,
@@ -196,8 +198,8 @@ pub fn validate_unset_at(
 /// Read a set bit from any handler. Select the script withdrawal at the
 /// zero-based `withdrawal_index` in `tx.withdrawals` and rule out any
 /// unregistration of that credential in `tx.certificates`. Authenticate the
-/// hash against the expected bit validator, whose `withdraw` handler must
-/// authorize the withdrawal.
+/// hash against the expected bit validator, which uses `bit_withdraw_handler`
+/// to authorize the withdrawal.
 pub fn validate_set_at(
   withdrawals: Pairs<Credential, Lovelace>,
   certificates: List<Certificate>,
